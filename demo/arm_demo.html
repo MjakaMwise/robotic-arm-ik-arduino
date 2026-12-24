@@ -259,6 +259,14 @@
     cursor: pointer;
   }
 
+  .hint {
+    margin-top: 14px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    line-height: 1.6;
+    color: var(--label);
+  }
+
   /* ── EQUATION BOX ── */
   .eq-box {
     background: #0d0d0d;
@@ -311,7 +319,7 @@
       <span class="status-dot" id="statusDot"></span>
       <span class="header-title">2-DOF Robotic Arm — Inverse Kinematics</span>
     </div>
-    <div class="header-sub">L1 = 120 mm &nbsp;|&nbsp; L2 = 90 mm &nbsp;|&nbsp; ELBOW-UP SOLUTION</div>
+    <div class="header-sub">L1 = 120 mm &nbsp;|&nbsp; L2 = 90 mm &nbsp;|&nbsp; <span id="elbowSide">ELBOW-UP</span> SOLUTION</div>
   </header>
 
   <!-- CANVAS -->
@@ -386,6 +394,7 @@
         <label>Speed</label>
         <input type="range" id="speedSlider" min="1" max="10" value="4" />
       </div>
+      <div class="hint">Elbow UP: above the line to a target in front (x &gt; 0). DOWN: below it.</div>
     </div>
 
     <!-- WAYPOINTS -->
@@ -403,11 +412,12 @@ const L1 = 120;   // mm — link 1 length
 const L2 = 90;    // mm — link 2 length
 const SCALE = 2.0; // px per mm
 
+// A to E are the waypoints of the Arduino sketch
 const WAYPOINTS = [
   { label: 'A', x: 150, y:  80 },
   { label: 'B', x:  80, y: 150 },
   { label: 'C', x: 180, y:   0 },
-  { label: 'D', x: 100, y: 110 },
+  { label: 'D', x: 100, y: 100 },
   { label: 'E', x:  60, y:  60 },
   { label: 'F', x: 130, y: -60 },
 ];
@@ -458,7 +468,7 @@ function solveIK(x, y, elbowUp) {
   const maxR   = L1 + L2;
   const minR   = Math.abs(L1 - L2);
 
-  if (dist > maxR * 0.999 || dist < minR * 1.001) {
+  if (dist > maxR || dist < minR) {
     return { reachable: false, theta1: 0, theta2: 0,
              cosT2: null, sinT2: null, k1: null, k2: null };
   }
@@ -466,7 +476,9 @@ function solveIK(x, y, elbowUp) {
   let cosT2 = (distSq - L1*L1 - L2*L2) / (2 * L1 * L2);
   cosT2 = Math.max(-1, Math.min(1, cosT2));
 
-  const sinT2  = elbowUp ? Math.sqrt(1 - cosT2*cosT2) : -Math.sqrt(1 - cosT2*cosT2);
+  // Elbow up: link 2 bends down (negative angle), so for a target in front the
+  // elbow is above the line from the shoulder to it. Same as in the sketch.
+  const sinT2  = elbowUp ? -Math.sqrt(1 - cosT2*cosT2) : Math.sqrt(1 - cosT2*cosT2);
   const theta2 = Math.atan2(sinT2, cosT2);
 
   const k1 = L1 + L2 * cosT2;
@@ -542,9 +554,9 @@ function drawWorkspaceCircle() {
   ctx.restore();
 }
 
+// drawBase and drawTraceLine are called with the origin at the shoulder
 function drawBase() {
   ctx.save();
-  ctx.translate(OX, OY);
 
   // mounting pedestal
   const bw = 80, bh = 18;
@@ -657,7 +669,8 @@ function drawGripper() {
   ctx.fill(); ctx.stroke();
 }
 
-function drawAngleArc(radius, startAngle, endAngle, color, label) {
+// `turned` is how far the paper is turned here; the label is turned back upright
+function drawAngleArc(radius, startAngle, endAngle, color, label, turned) {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = 1.5;
@@ -673,7 +686,9 @@ function drawAngleArc(radius, startAngle, endAngle, color, label) {
   const ly = Math.sin(-mid) * (radius + 12);
   ctx.font = '9px Share Tech Mono';
   ctx.fillStyle = color;
-  ctx.fillText(label, lx - 14, ly + 4);
+  ctx.translate(lx, ly);
+  ctx.rotate(turned);
+  ctx.fillText(label, -14, 4);
   ctx.restore();
 }
 
@@ -716,7 +731,6 @@ function drawTraceLine(t1, t2) {
   const ey2 = ey1 - Math.sin(t1 + t2) * LINK2_L;
 
   ctx.save();
-  ctx.translate(OX, OY);
   ctx.strokeStyle = 'rgba(255,255,255,0.06)';
   ctx.lineWidth = 1;
   ctx.setLineDash([2, 4]);
@@ -757,27 +771,27 @@ function drawArm(theta1, theta2) {
   // ── BASE
   drawBase();
 
+  // angle arc at shoulder, from the +x axis to link 1
+  drawAngleArc(38, 0, theta1, 'rgba(255,255,255,0.4)',
+    Math.round(theta1 * 180 / Math.PI) + '\u00b0', 0);
+
   // ── LINK 1
   ctx.save();
   ctx.rotate(-theta1);
   drawLink(LINK1_L, LINK1_W);
 
-  // angle arc at shoulder
-  drawAngleArc(38, 0, theta1, 'rgba(255,255,255,0.4)',
-    Math.round(theta1 * 180 / Math.PI) + '\u00b0');
-
   // ── ELBOW JOINT
   ctx.translate(LINK1_L, 0);
   drawJoint(JOINT_RAD - 4, 2.5);
+
+  // angle arc at elbow, from the direction of link 1 to link 2
+  drawAngleArc(28, 0, theta2, 'rgba(255,255,255,0.3)',
+    Math.round(theta2 * 180 / Math.PI) + '\u00b0', theta1);
 
   // ── LINK 2
   ctx.save();
   ctx.rotate(-theta2);
   drawLink(LINK2_L, LINK2_W);
-
-  // angle arc at elbow
-  drawAngleArc(28, 0, theta2, 'rgba(255,255,255,0.3)',
-    Math.round(theta2 * 180 / Math.PI) + '\u00b0');
 
   // ── END EFFECTOR (gripper)
   ctx.translate(LINK2_L, 0);
@@ -993,16 +1007,20 @@ function setMode(m) {
   }
 }
 
+function setElbow(up) {
+  state.elbowUp = up;
+  document.getElementById('btnElbow').textContent  = up ? 'Elbow: UP' : 'Elbow: DOWN';
+  document.getElementById('elbowSide').textContent = up ? 'ELBOW-UP'  : 'ELBOW-DOWN';
+}
+
 function toggleElbow() {
-  state.elbowUp = !state.elbowUp;
-  document.getElementById('btnElbow').textContent = 'Elbow: ' + (state.elbowUp ? 'UP' : 'DOWN');
+  setElbow(!state.elbowUp);
 }
 
 function resetView() {
   state.target = { x: 150, y: 80 };
   state.wpIndex = 0;
-  state.elbowUp = true;
-  document.getElementById('btnElbow').textContent = 'Elbow: UP';
+  setElbow(true);
   if (state.mode === 'auto') setMode('manual');
   updateWpUI();
 }

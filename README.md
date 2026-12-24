@@ -60,7 +60,7 @@ Write a self-contained Arduino sketch that:
 | Forward Kinematics (FK) | Given joint angles, where does the tip end up? | Straightforward |
 | Inverse Kinematics (IK) | Given a target position, what joint angles are needed? | Non-trivial |
 
-IK requires solving a system of nonlinear equations. For most target points a 2-link arm has two valid solutions — elbow pointing up or elbow pointing down. This implementation uses the elbow-up solution: the elbow is above the straight line from the shoulder to the target, so it stays clear of the table. `ELBOW_UP` at the top of the sketch switches to the other one.
+IK requires solving a system of nonlinear equations. For most target points a 2-link arm has two valid solutions — elbow pointing up or elbow pointing down. This implementation uses the elbow-up solution: for a target in front of the arm, the elbow is above the straight line from the shoulder to the target. It never goes below the shoulder, so it stays clear of the table. `ELBOW_UP` at the top of the sketch switches to the other one.
 
 ### Arm Geometry
 

@@ -53,9 +53,10 @@ const float MIN_REACH = abs(L1 - L2);     // Arm fully folded    =  30 mm
 
 
 // ── ELBOW SIDE AND SERVO MOUNTING ────────────────────────────────
-// true  = elbow-up:   the elbow stays above the line from the shoulder
-//                     to the target, so it keeps clear of the table.
-// false = elbow-down: the elbow hangs below that line. It needs up to
+// true  = elbow-up:   with the target in front of the arm, the elbow is
+//                     above the line from the shoulder to the target.
+//                     It never goes below the shoulder.
+// false = elbow-down: the elbow is below that line. It needs up to
 //                     90 mm of free space under the shoulder.
 const bool ELBOW_UP = true;
 
