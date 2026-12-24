@@ -19,11 +19,11 @@
  *
  *  IK Method: Geometric / Trigonometric (closed-form)
  *    - Two solutions exist for most targets (elbow-up, elbow-down)
- *    - This code uses the ELBOW-UP solution (positive sinTheta2)
+ *    - This code uses the ELBOW-UP solution (negative sinTheta2)
  *
  *  IK Equations:
  *    cos(θ₂) = (x² + y² − L1² − L2²) / (2·L1·L2)
- *    θ₂       = atan2(+√(1 − cos²θ₂), cos(θ₂))       ← elbow-up
+ *    θ₂       = atan2(−√(1 − cos²θ₂), cos(θ₂))       ← elbow-up
  *    θ₁       = atan2(y, x) − atan2(L2·sinθ₂, L1 + L2·cosθ₂)
  * ================================================================
  */
@@ -45,6 +45,19 @@ const float L2 =  90.0;   // Length of link 2 (elbow joint to tip)
 // Workspace limits — target distance from shoulder must be within these.
 const float MAX_REACH = L1 + L2;          // Arm fully extended  = 210 mm
 const float MIN_REACH = abs(L1 - L2);     // Arm fully folded    =  30 mm
+
+
+// ── ELBOW SIDE AND SERVO MOUNTING ────────────────────────────────
+// true  = elbow-up:   the elbow stays above the line from the shoulder
+//                     to the target, so it keeps clear of the table.
+// false = elbow-down: the elbow hangs below that line. It needs up to
+//                     90 mm of free space under the shoulder.
+const bool ELBOW_UP = true;
+
+// Servo angle at which each IK angle is 0°. A servo turns only 180°, so
+// each side needs its own mounting. See docs/WIRING.md.
+const float SHOULDER_OFFSET = ELBOW_UP ?   0.0 : 90.0;  // link 1 level, pointing forward
+const float ELBOW_OFFSET    = ELBOW_UP ? 180.0 :  0.0;  // link 2 in line with link 1
 
 
 // ── SERVO OBJECTS ────────────────────────────────────────────────
@@ -84,7 +97,7 @@ struct IKResult {
 const Point2D waypoints[] = {
   { 150.0,  80.0 },   // Waypoint A — extended upper-right region
   {  80.0, 150.0 },   // Waypoint B — upper area (arm more vertical)
-  { 180.0,   0.0 },   // Waypoint C — fully horizontal (max x at y=0)
+  { 180.0,   0.0 },   // Waypoint C — straight ahead, level with the shoulder
   { 100.0, 100.0 },   // Waypoint D — mid-field diagonal
   {  60.0,  60.0 },   // Waypoint E — near origin; tests tight elbow fold
 };
@@ -102,8 +115,9 @@ const int NUM_WAYPOINTS = sizeof(waypoints) / sizeof(waypoints[0]);
  *         The three sides of the triangle are L1, L2, and the
  *         straight-line distance from shoulder to target.
  *
- * Step 2: Take the positive square root of (1 − cos²θ₂) to get
- *         sin(θ₂). Positive = elbow-UP solution.
+ * Step 2: Take the square root of (1 − cos²θ₂) to get sin(θ₂).
+ *         Its sign picks the solution: minus = elbow-UP (link 2
+ *         bends down from the elbow), plus = elbow-DOWN.
  *         Use constrain() first — floating-point arithmetic can
  *         push cosTheta2 just outside [−1, 1], making sqrt() return NaN.
  *
@@ -145,7 +159,8 @@ IKResult solveIK(float x, float y) {
   // --- Step 2: Clamp and compute sin(θ₂) ---
   // Must clamp before sqrt() to avoid NaN on boundary targets.
   cosTheta2 = constrain(cosTheta2, -1.0f, 1.0f);
-  float sinTheta2 = sqrt(1.0f - cosTheta2 * cosTheta2);  // ELBOW-UP (+)
+  float sinTheta2 = sqrt(1.0f - cosTheta2 * cosTheta2);
+  if (ELBOW_UP) sinTheta2 = -sinTheta2;                  // elbow-up (−)
 
   // --- Step 3: θ₂ via atan2 ---
   float theta2_rad = atan2(sinTheta2, cosTheta2);
@@ -167,7 +182,8 @@ IKResult solveIK(float x, float y) {
 // ── FUNCTION: ikAngleToServo ─────────────────────────────────────
 /*
  * Convert an IK-frame angle (can be negative or > 90°) to a
- * physical servo angle (must be in [0, 180°]).
+ * physical servo angle, rounded to a whole degree because that
+ * is all Servo.write() accepts.
  *
  * IK angles are in the arm's mathematical coordinate frame.
  * Physical servos have their own zero reference that depends on
@@ -175,14 +191,19 @@ IKResult solveIK(float x, float y) {
  *
  * Parameters:
  *   ikDegrees — the angle from solveIK (degrees, any value)
- *   offset    — servo angle when IK angle = 0° (default: 90°)
- *               Adjust this to match your physical servo mounting.
+ *   offset    — servo angle when IK angle = 0°
+ *               (SHOULDER_OFFSET or ELBOW_OFFSET)
  *
- * Returns: servo angle clamped to [0, 180].
+ * Returns: the servo angle this needs. It can lie outside 0–180°.
+ *          Never cut it off there: the arm would go somewhere else.
+ *          Ask servoCanReach() and refuse the target instead.
  */
-int ikAngleToServo(float ikDegrees, float offset = 90.0f) {
-  int servoAngle = (int)(ikDegrees + offset);
-  return constrain(servoAngle, 0, 180);
+int ikAngleToServo(float ikDegrees, float offset) {
+  return (int)lround(ikDegrees + offset);
+}
+
+bool servoCanReach(int servoAngle) {
+  return servoAngle >= 0 && servoAngle <= 180;
 }
 
 
@@ -221,6 +242,47 @@ int prevS1 = 90;    // Last shoulder servo position (start at home)
 int prevS2 = 90;    // Last elbow servo position (start at home)
 
 
+// ── FUNCTION: moveTo ─────────────────────────────────────────────
+/*
+ * Solve IK for (x, y) and glide there. If the arm cannot reach the
+ * point, print why and leave both servos exactly where they are.
+ *
+ * Returns: true when the arm moved.
+ */
+bool moveTo(float x, float y) {
+  // --- 1. Solve IK for this target ---
+  IKResult ik = solveIK(x, y);
+  if (!ik.reachable) return false;
+
+  Serial.print("[IK]    θ₁ = "); Serial.print(ik.theta1_deg, 1);
+  Serial.print("°    θ₂ = "); Serial.print(ik.theta2_deg, 1);
+  Serial.println("°");
+
+  // --- 2. Convert IK angles to servo angles ---
+  int s1 = ikAngleToServo(ik.theta1_deg, SHOULDER_OFFSET);
+  int s2 = ikAngleToServo(ik.theta2_deg, ELBOW_OFFSET);
+
+  if (!servoCanReach(s1) || !servoCanReach(s2)) {
+    Serial.print(F("[SERVO] UNREACHABLE — it needs S1 = ")); Serial.print(s1);
+    Serial.print(F("° and S2 = ")); Serial.print(s2);
+    Serial.println(F("°, a servo turns from 0° to 180°"));
+    return false;
+  }
+
+  Serial.print("[SERVO] S1 = "); Serial.print(s1);
+  Serial.print("°    S2 = "); Serial.print(s2);
+  Serial.println("°");
+
+  // --- 3. Move smoothly to the new position ---
+  smoothMove(prevS1, s1, prevS2, s2, /*steps=*/40, /*stepDelay=*/20);
+
+  // Save servo positions for the next smooth start
+  prevS1 = s1;
+  prevS2 = s2;
+  return true;
+}
+
+
 // ── SETUP ────────────────────────────────────────────────────────
 void setup() {
   Serial.begin(9600);
@@ -231,15 +293,16 @@ void setup() {
   Serial.print("  L2 = "); Serial.print(L2); Serial.println(" mm");
   Serial.print("  Workspace: "); Serial.print(MIN_REACH);
   Serial.print(" – "); Serial.print(MAX_REACH); Serial.println(" mm");
-  Serial.println("  Elbow convention: UP (positive sinTheta2)");
+  Serial.println(ELBOW_UP ? "  Elbow convention: UP (negative sinTheta2)"
+                          : "  Elbow convention: DOWN (positive sinTheta2)");
   Serial.println("========================================\n");
 
   // Attach servos to their PWM pins
   shoulderServo.attach(SERVO_SHOULDER_PIN);
   elbowServo.attach(SERVO_ELBOW_PIN);
 
-  // Move to home position: arm pointing upward at 90° / 90°
-  // Physical position depends on your servo mounting offsets.
+  // Move to home position. With the elbow-up mounting, link 1 then
+  // stands straight up and link 2 points straight forward.
   Serial.println("[INIT] Moving to home position (90°, 90°)...");
   shoulderServo.write(90);
   elbowServo.write(90);
@@ -260,39 +323,14 @@ void loop() {
   Serial.print(" mm  y="); Serial.print(target.y, 1);
   Serial.println(" mm");
 
-  // --- 2. Solve IK for this target ---
-  IKResult ik = solveIK(target.x, target.y);
-
-  if (ik.reachable) {
-
-    // --- 3. Convert IK angles to servo angles ---
-    int s1 = ikAngleToServo(ik.theta1_deg, 90.0f);
-    int s2 = ikAngleToServo(ik.theta2_deg, 90.0f);
-
-    // Print joint angles for Serial Monitor verification
-    Serial.print("[IK]    θ₁ = "); Serial.print(ik.theta1_deg, 1);
-    Serial.print("°    θ₂ = "); Serial.print(ik.theta2_deg, 1);
-    Serial.println("°");
-
-    Serial.print("[SERVO] S1 = "); Serial.print(s1);
-    Serial.print("°    S2 = "); Serial.print(s2);
-    Serial.println("°");
-
-    // --- 4. Move smoothly to the new position ---
-    smoothMove(prevS1, s1, prevS2, s2, /*steps=*/40, /*stepDelay=*/20);
-
-    // Save servo positions for next iteration's smooth start
-    prevS1 = s1;
-    prevS2 = s2;
-
+  // --- 2. Go there, or skip it when it is out of reach ---
+  if (moveTo(target.x, target.y)) {
     Serial.println("[DONE]  Holding position...\n");
-
   } else {
-    // Target was unreachable — skip it and continue to next waypoint
     Serial.println("[SKIP]  Waypoint skipped (unreachable).\n");
   }
 
-  // --- 5. Advance to next waypoint (wraps around) ---
+  // --- 3. Advance to next waypoint (wraps around) ---
   currentWaypoint = (currentWaypoint + 1) % NUM_WAYPOINTS;
 
   // Hold current position before moving to the next waypoint

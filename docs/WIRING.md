@@ -64,21 +64,28 @@ The only connection between the Arduino and the external supply is a **shared GN
 | Shoulder (Joint 1) | **Pin 9** | MG996R (for heavier arms) or SG90 |
 | Elbow (Joint 2) | **Pin 10** | SG90 (elbow load is lighter) |
 
-> **Note:** Pins 9 and 10 on the Arduino Uno produce 50 Hz PWM, which is the standard signal frequency for hobby servos.
+> **Note:** The Servo library sends 50 pulses per second on these two pins, which is the standard signal for hobby servos.
 
-## Adjusting for Your Servo's Zero Position
+## Mounting the Links on the Servos
 
-Physical servos may have different mechanical zero positions depending on how they are mounted. If the arm's position doesn't match the expected angles:
+The angles in the sketch are only right when the links sit on the servos the way the sketch expects. At the start it turns both servos to 90° for a moment. Fix the links so that they stand like this at 90°:
 
-1. Open `inverse_kinematics_arm.ino`
-2. Find the `ikAngleToServo()` calls in `loop()`
-3. Adjust the `offset` parameter:
-   - `offset = 90.0f` → servo at 90° when IK angle is 0° (arm horizontal)
-   - `offset = 0.0f`  → servo at 0° when IK angle is 0°
-   - Negative offsets are also valid if your servo is mounted inverted
+| Setting at the top of the sketch | Link 1 (shoulder to elbow) | Link 2 (elbow to tip) | Tip is then at |
+|---|---|---|---|
+| `ELBOW_UP = true` (as delivered) | straight up | level, pointing forward | x = 90, y = 120 |
+| `ELBOW_UP = false` | level, pointing forward | straight up | x = 120, y = 90 |
+
+### If a link is a few degrees off
+
+The teeth on a servo horn do not allow every angle. Correct the rest at the top of `inverse_kinematics_arm.ino`:
 
 ```cpp
-// Example: adjust offset for shoulder servo
-int s1 = ikAngleToServo(ik.theta1_deg, 90.0f);  // ← change 90.0f here
-int s2 = ikAngleToServo(ik.theta2_deg, 90.0f);  // ← and here for elbow
+const float SHOULDER_OFFSET = ELBOW_UP ?   0.0 : 90.0;
+const float ELBOW_OFFSET    = ELBOW_UP ? 180.0 :  0.0;
 ```
+
+Look at the arm at 90° and 90°. If link 1 leans 5° forward instead of standing straight up, add 5 to `SHOULDER_OFFSET`. If link 2 hangs 5° down instead of being level, add 5 to `ELBOW_OFFSET`. If a link leans the other way, subtract.
+
+### Which elbow side?
+
+With `ELBOW_UP = true` the elbow never goes below the shoulder joint. With `false` the elbow hangs down: even for a point level with the shoulder it can go 90 mm below it, so the shoulder must stand that much higher above the table.
