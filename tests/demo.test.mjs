@@ -267,3 +267,20 @@ test('the page reaches exactly as far as the arm', () => {
     assert.equal(page.el('valStatus').textContent, reachable ? 'REACHABLE' : 'OUT OF RANGE', `${x}, ${y}`);
   }
 });
+
+test('the whole reach above the shoulder fits on every screen, and touching works', () => {
+  for (const [name, width, height] of [['phone', 390, 439], ['small phone', 320, 300], ['phone on its side', 564, 342],
+                                       ['tablet', 768, 532], ['laptop', 1086, 572], ['desktop', 1000, 752]]) {
+    const page = openPage(width, height);
+    const { x, y } = page.shoulder(), reach = (L1 + L2) * 2 * page.zoom();
+    assert.ok(x - reach >= -0.5 && x + reach <= width + 0.5 && y - reach >= 0, `${name}: the arm does not fit`);
+    assert.ok(reach > Math.min(width / 2, height * 0.64) * 0.85, `${name}: the arm is drawn too small`);
+
+    page.el('canvasWrap').send('touchstart', { touches: [{ clientX: x, clientY: y - reach / 2 }] });
+    page.wait(1500);
+    assert.ok(Math.hypot(page.state.target.x, page.state.target.y - 105) < 0.01, name);
+    const label = page.el('crosshairLabel').style;
+    assert.ok(parseFloat(label.left) + 90 <= width && parseFloat(label.top) >= 30, `${name}: the coordinates are cut off`);
+    assert.ok(Math.hypot(page.tip().x - x, page.tip().y - (y - reach / 2)) < 1, name);
+  }
+});
