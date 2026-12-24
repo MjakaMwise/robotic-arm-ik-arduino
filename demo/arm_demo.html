@@ -391,7 +391,7 @@
         <button class="btn" onclick="resetView()">Reset</button>
       </div>
       <div class="slider-row">
-        <label>Speed</label>
+        <label for="speedSlider">Auto speed</label>
         <input type="range" id="speedSlider" min="1" max="10" value="4" />
       </div>
       <div class="hint">Elbow UP: above the line to a target in front (x &gt; 0). DOWN: below it.</div>
@@ -429,11 +429,8 @@ let state = {
   target: { x: 150, y: 80 },
   current: { theta1: 0, theta2: 0 },   // animated current angles
   solved: { theta1: 0, theta2: 0, reachable: true },
-  wpIndex: 0,
-  autoT: 0,               // lerp progress 0–1
-  autoFrom: { theta1: 0, theta2: 0 },
-  autoFromTarget: { x: 150, y: 80 },
-  autoToTarget: { x: 80, y: 150 },
+  wpIndex: 0,             // the chosen waypoint, in auto mode the next one
+  autoFromTarget: { x: 150, y: 80 },   // where the glide to it started
   dragging: false,
 };
 
@@ -833,7 +830,15 @@ function angleLerp(a, b, t) {   // the shorter way round
 }
 
 let lastTime = 0;
-let autoAccum = 0;
+let autoAccum = 0;   // how much of the glide is done, 0–1
+
+// Auto mode: start a glide from where the target is now to waypoint i
+function glideTo(i) {
+  state.autoFromTarget = { ...state.target };
+  state.wpIndex = i;
+  autoAccum = 0;
+  updateWpUI();
+}
 
 function tick(ts) {
   const dt = Math.min(ts - lastTime, 50);
@@ -844,20 +849,12 @@ function tick(ts) {
     const speed = parseFloat(document.getElementById('speedSlider').value);
     autoAccum += dt * 0.0005 * speed;
 
-    if (autoAccum >= 1) {
-      autoAccum = 0;
-      state.autoFrom = { ...state.solved };
-      state.wpIndex = (state.wpIndex + 1) % WAYPOINTS.length;
-      state.target = { ...WAYPOINTS[state.wpIndex] };
-      updateWpUI();
-    }
-
-    const t = easeInOut(Math.min(autoAccum, 1));
-    const prevWp = WAYPOINTS[(state.wpIndex - 1 + WAYPOINTS.length) % WAYPOINTS.length];
-    const curWp  = WAYPOINTS[state.wpIndex];
+    const from = state.autoFromTarget;
+    const to   = WAYPOINTS[state.wpIndex];
+    const t    = easeInOut(Math.min(autoAccum, 1));
     state.target = {
-      x: lerp(prevWp.x, curWp.x, t),
-      y: lerp(prevWp.y, curWp.y, t),
+      x: lerp(from.x, to.x, t),
+      y: lerp(from.y, to.y, t),
     };
   }
 
@@ -869,6 +866,13 @@ function tick(ts) {
   if (sol.reachable) {
     state.current.theta1 = angleLerp(state.current.theta1, sol.theta1, LERP_SPEED * 2);
     state.current.theta2 = angleLerp(state.current.theta2, sol.theta2, LERP_SPEED * 2);
+  }
+
+  // ── AUTO MODE: the arm follows a little later, so go on when it has arrived
+  if (state.mode === 'auto' && autoAccum >= 1 && sol.reachable
+      && Math.abs(wrapAngle(sol.theta1 - state.current.theta1)) < 0.005
+      && Math.abs(wrapAngle(sol.theta2 - state.current.theta2)) < 0.005) {
+    glideTo((state.wpIndex + 1) % WAYPOINTS.length);
   }
 
   // ── UPDATE PANEL
@@ -948,23 +952,28 @@ function buildWpUI() {
   list.innerHTML = '';
   WAYPOINTS.forEach((wp, i) => {
     const el = document.createElement('div');
-    el.className = 'wp-item' + (i === state.wpIndex ? ' active' : '');
     el.id = 'wp-' + i;
     el.innerHTML = `<div class="wp-dot"></div><span>${wp.label} &nbsp; x=${wp.x} &nbsp; y=${wp.y}</span>`;
     el.onclick = () => {
+      if (state.mode === 'auto') { glideTo(i); return; }
       state.target = { x: wp.x, y: wp.y };
       state.wpIndex = i;
-      if (state.mode === 'auto') { autoAccum = 0; }
       updateWpUI();
     };
     list.appendChild(el);
   });
+  updateWpUI();
 }
 
+function targetIsOn(wp) {
+  return state.target.x === wp.x && state.target.y === wp.y;
+}
+
+// Marked is the next waypoint in auto mode, otherwise the one the target is on
 function updateWpUI() {
-  WAYPOINTS.forEach((_, i) => {
-    const el = document.getElementById('wp-' + i);
-    if (el) el.className = 'wp-item' + (i === state.wpIndex ? ' active' : '');
+  WAYPOINTS.forEach((wp, i) => {
+    const marked = i === state.wpIndex && (state.mode === 'auto' || targetIsOn(wp));
+    document.getElementById('wp-' + i).className = 'wp-item' + (marked ? ' active' : '');
   });
 }
 
@@ -979,15 +988,19 @@ function canvasToWorld(ex, ey) {
   };
 }
 
+function moveTarget(clientX, clientY) {
+  state.target = canvasToWorld(clientX, clientY);
+  setMode('manual');
+  updateWpUI();
+}
+
 wrap.addEventListener('mousedown', e => {
   state.dragging = true;
-  const w = canvasToWorld(e.clientX, e.clientY);
-  state.target = w;
-  if (state.mode === 'auto') setMode('manual');
+  moveTarget(e.clientX, e.clientY);
 });
 wrap.addEventListener('mousemove', e => {
   if (!state.dragging) return;
-  state.target = canvasToWorld(e.clientX, e.clientY);
+  moveTarget(e.clientX, e.clientY);
 });
 wrap.addEventListener('mouseup', () => { state.dragging = false; });
 wrap.addEventListener('mouseleave', () => { state.dragging = false; });
@@ -995,24 +1008,25 @@ wrap.addEventListener('mouseleave', () => { state.dragging = false; });
 wrap.addEventListener('touchstart', e => {
   e.preventDefault();
   const t = e.touches[0];
-  state.target = canvasToWorld(t.clientX, t.clientY);
-  if (state.mode === 'auto') setMode('manual');
+  moveTarget(t.clientX, t.clientY);
 }, { passive: false });
 wrap.addEventListener('touchmove', e => {
   e.preventDefault();
   const t = e.touches[0];
-  state.target = canvasToWorld(t.clientX, t.clientY);
+  moveTarget(t.clientX, t.clientY);
 }, { passive: false });
 
 // ── MODE CONTROLS ─────────────────────────────────────────────────────
 function setMode(m) {
+  if (m === state.mode) return;
   state.mode = m;
   document.getElementById('btnManual').classList.toggle('active', m === 'manual');
   document.getElementById('btnAuto').classList.toggle('active', m === 'auto');
   if (m === 'auto') {
-    autoAccum = 0;
-    state.target = { ...WAYPOINTS[state.wpIndex] };
+    const isThere = targetIsOn(WAYPOINTS[state.wpIndex]);
+    glideTo(isThere ? (state.wpIndex + 1) % WAYPOINTS.length : state.wpIndex);
   }
+  updateWpUI();
 }
 
 function setElbow(up) {
@@ -1029,7 +1043,7 @@ function resetView() {
   state.target = { x: 150, y: 80 };
   state.wpIndex = 0;
   setElbow(true);
-  if (state.mode === 'auto') setMode('manual');
+  setMode('manual');
   updateWpUI();
 }
 

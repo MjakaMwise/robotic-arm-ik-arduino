@@ -204,6 +204,61 @@ test('the angles do not add up when the target goes round and round', () => {
   assert.ok(Math.abs(page.state.current.theta1 * toDeg - 58.4) < 0.5);
 });
 
+test('Auto starts where the target is and brings the tip to every point, at any speed', () => {
+  for (const speed of ['1', '4', '10']) {
+    const page = openPage();
+    page.el('speedSlider').value = speed;
+    page.chooseWaypoint('C').wait(1500);
+    page.press('Auto');
+    const missed = {};
+    for (let ms = 0, last = page.position(); ms < 20000; ms += 16) {
+      page.wait(16);
+      assert.ok(far(page.position(), last) < 40, `speed ${speed}: the target jumped by ${far(page.position(), last)} mm`);
+      last = page.position();
+      for (const point of page.waypoints) {
+        missed[point.label] = Math.min(missed[point.label] ?? Infinity, far(point, tipInMm(page)));
+      }
+    }
+    for (const [label, mm] of Object.entries(missed)) assert.ok(mm < 2, `speed ${speed}: ${label} missed by ${mm} mm`);
+  }
+});
+
+test('in Auto, a chosen point is the next one', () => {
+  const page = openPage();
+  page.press('Auto').wait(300);
+  page.chooseWaypoint('E');
+  for (let ms = 0; ms < 3000 && far(page.position(), { x: 60, y: 60 }) > 0; ms += 16) {
+    page.wait(16);
+    for (const { label, x, y } of page.waypoints) {
+      assert.ok(label === 'E' || far(page.position(), { x, y }) > 1, `went to ${label} first`);
+    }
+  }
+  assert.equal(far(page.position(), { x: 60, y: 60 }), 0);
+});
+
+test('the marked waypoint is the one the target is on, in Auto the next one', () => {
+  const page = openPage();
+  const marked = () => Array.from(page.waypoints).filter((_, i) => page.el(`wp-${i}`).className.includes('active'))
+    .map(wp => wp.label).join();
+  assert.equal(marked(), 'A');
+  page.chooseWaypoint('C');              assert.equal(marked(), 'C');
+  page.drag([{ x: 100, y: 50 }]);        assert.equal(marked(), '');
+  page.press('Auto').wait(100);          assert.equal(marked(), 'C');
+  page.press('Manual').wait(100);        assert.equal(marked(), '');
+  page.press('Auto');                    assert.equal(marked(), 'C');
+  page.press('Reset');                   assert.equal(marked(), 'A');
+  page.press('Auto');                    assert.equal(marked(), 'B');
+});
+
+function far(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function tipInMm(page) {
+  const s = page.shoulder(), t = page.tip(), size = 2 * page.zoom();
+  return { x: (t.x - s.x) / size, y: (s.y - t.y) / size };
+}
+
 test('the page reaches exactly as far as the arm', () => {
   const page = openPage();
   for (const [x, y, reachable] of [[0, 210, true], [30, 0, true], [210, 0, true], [0, 211, false], [29, 0, false], [0, 0, false]]) {
