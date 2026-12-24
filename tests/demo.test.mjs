@@ -284,3 +284,9 @@ test('the whole reach above the shoulder fits on every screen, and touching work
     assert.ok(Math.hypot(page.tip().x - x, page.tip().y - (y - reach / 2)) < 1, name);
   }
 });
+
+test('the start page for GitHub Pages leads to the demo', () => {
+  const targets = [...read('index.html').matchAll(/(?:url=|href=")([^"]+)"/g)].map(found => found[1]);
+  assert.equal(targets.length, 2);
+  for (const target of targets) assert.equal(read(target), html);
+});

@@ -94,6 +94,10 @@ theta1      = atan2(y, x) - atan2(L2*sin(theta2), L1 + L2*cos(theta2))
 
 An interactive HTML demonstration is included in the `demo/` folder. Open `demo/arm_demo.html` in any modern browser. It renders the arm on canvas, lets you drag a target point, solves IK in real time, and displays live joint angle readouts and the live IK equation values. No server or installation is required — it is a single self-contained file.
 
+The page shows the geometry with the same equations, the same reach and the same first five waypoints as the sketch. It also draws the arm for points behind the shoulder that the real servos cannot reach. The sketch refuses those.
+
+**Put the demo online:** `index.html` is ready for GitHub Pages. In the repository on GitHub, open Settings > Pages, choose "Deploy from a branch", then branch `main` and folder `/ (root)`, and press Save. After a few minutes the demo opens at `https://<your GitHub name>.github.io/<repository name>/`.
+
 ---
 
 ## 3. System Requirements
@@ -275,7 +279,7 @@ With [Node.js](https://nodejs.org) 20 or newer and a C++ compiler (`g++` or `cla
 node --test
 ```
 
-The tests compile the sketch for your computer, type every point of a grid into it and check that the servo angles lead back to the point. No Arduino is needed. On Windows, run them in WSL.
+The tests compile the sketch for your computer, type every point of a grid into it and check that the servo angles lead back to the point. They also run the demo page and check what it draws. No Arduino is needed. On Windows, run them in WSL.
 
 ---
 
@@ -448,15 +452,18 @@ robotic-arm-ik-arduino/
 ├── README.md
 ├── LICENSE
 ├── .gitignore
+├── index.html                      -- start page for GitHub Pages
+├── .nojekyll                       -- GitHub Pages: serve the files as they are
 ├── inverse_kinematics_arm/
 │   └── inverse_kinematics_arm.ino
 ├── demo/
 │   └── arm_demo.html
 ├── docs/
 │   └── WIRING.md
-└── tests/
+└── tests/                          -- start with: node --test
+    ├── demo.test.mjs
     ├── sketch.test.mjs
-    └── simulated_uno/
+    └── simulated_uno/              -- a pretend Uno with two servos
 ```
 
 ---
