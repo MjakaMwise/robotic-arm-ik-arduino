@@ -171,6 +171,39 @@ test('the drawn angles run from the axis to link 1 and from link 1 to link 2', (
   }
 });
 
+test('both bars show their angle, whatever its sign', () => {
+  const page = openPage();
+  // The middle of the bar is 0 degrees, the ends are -180 and 180
+  const check = when => {
+    const { t1, t2 } = page.numbers();
+    for (const [id, angle] of [['bar1', t1], ['bar2', t2]]) {
+      const { start, length } = page.bar(id);
+      const from = Math.min(0, angle) / 3.6 + 50;
+      assert.ok(Math.abs(length - Math.abs(angle) / 3.6) < 0.1, `${when}: ${id} is ${length}% long at ${angle} degrees`);
+      assert.ok(Math.abs(start - from) < 0.1, `${when}: ${id} starts at ${start}% at ${angle} degrees`);
+    }
+  };
+  check('start');
+  page.press('Elbow').wait(1500); check('other elbow');
+  page.drag([{ x: -100, y: -60 }]); check('behind the arm');
+  page.press('Elbow').wait(1500); check('behind the arm, first elbow');
+});
+
+test('the angles do not add up when the target goes round and round', () => {
+  const page = openPage();
+  const circles = Array.from({ length: 4 * 24 + 1 }, (_, i) => ({ x: 150 * Math.cos(i / 24 * 2 * Math.PI), y: 150 * Math.sin(i / 24 * 2 * Math.PI) }));
+  for (const points of [circles, [...circles].reverse()]) {
+    page.drag(points);
+    for (const angle of [page.state.current.theta1, page.state.current.theta2]) {
+      assert.ok(Math.abs(angle * toDeg) <= 180.0001, `${angle * toDeg} degrees after going round`);
+    }
+    const { t1, t2 } = page.numbers();
+    assert.ok(Math.abs(page.state.current.theta1 * toDeg - t1) < 1 && Math.abs(page.state.current.theta2 * toDeg - t2) < 1);
+  }
+  page.press('Reset').wait(1500);
+  assert.ok(Math.abs(page.state.current.theta1 * toDeg - 58.4) < 0.5);
+});
+
 test('the page reaches exactly as far as the arm', () => {
   const page = openPage();
   for (const [x, y, reachable] of [[0, 210, true], [30, 0, true], [210, 0, true], [0, 211, false], [29, 0, false], [0, 0, false]]) {

@@ -180,7 +180,8 @@
   .angle-bar-track {
     flex: 1;
     height: 4px;
-    background: var(--border);
+    /* the thin mark in the middle is 0 degrees */
+    background: linear-gradient(var(--dim), var(--dim)) center / 2px 100% no-repeat var(--border);
     border-radius: 2px;
     overflow: hidden;
   }
@@ -188,13 +189,12 @@
     height: 100%;
     background: var(--live);
     border-radius: 2px;
-    transition: width 0.05s linear;
   }
   .angle-bar-val {
     font-family: 'Share Tech Mono', monospace;
     font-size: 10px;
     color: var(--dim);
-    width: 38px;
+    width: 46px;
     text-align: right;
     flex-shrink: 0;
   }
@@ -356,13 +356,13 @@
       <div class="angle-bar-wrap" style="margin-top:14px;">
         <div class="angle-bar-row">
           <span class="angle-bar-label">T1</span>
-          <div class="angle-bar-track"><div class="angle-bar-fill" id="bar1" style="width:50%"></div></div>
-          <span class="angle-bar-val" id="valT1">90°</span>
+          <div class="angle-bar-track"><div class="angle-bar-fill" id="bar1" style="width:0"></div></div>
+          <span class="angle-bar-val" id="valT1">—</span>
         </div>
         <div class="angle-bar-row">
           <span class="angle-bar-label">T2</span>
-          <div class="angle-bar-track"><div class="angle-bar-fill" id="bar2" style="width:50%"></div></div>
-          <span class="angle-bar-val" id="valT2">90°</span>
+          <div class="angle-bar-track"><div class="angle-bar-fill" id="bar2" style="width:0"></div></div>
+          <span class="angle-bar-val" id="valT2">—</span>
         </div>
       </div>
     </div>
@@ -483,7 +483,7 @@ function solveIK(x, y, elbowUp) {
 
   const k1 = L1 + L2 * cosT2;
   const k2 = L2 * sinT2;
-  const theta1 = Math.atan2(y, x) - Math.atan2(k2, k1);
+  const theta1 = wrapAngle(Math.atan2(y, x) - Math.atan2(k2, k1));
 
   return {
     reachable: true,
@@ -825,11 +825,11 @@ function render() {
 const LERP_SPEED = 0.08;
 
 function lerp(a, b, t) { return a + (b - a) * t; }
-function angleLerp(a, b, t) {
-  let diff = b - a;
-  while (diff > Math.PI)  diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return a + diff * t;
+function wrapAngle(a) {   // the same direction, written as -180° to 180°
+  return Math.atan2(Math.sin(a), Math.cos(a));
+}
+function angleLerp(a, b, t) {   // the shorter way round
+  return wrapAngle(a + wrapAngle(b - a) * t);
 }
 
 let lastTime = 0;
@@ -883,6 +883,14 @@ function easeInOut(t) {
 }
 
 // ── PANEL UPDATE ──────────────────────────────────────────────────────
+// The middle of a bar is 0°, the left end -180° and the right end 180°
+function setBar(id, angle) {
+  const share = angle / Math.PI * 50;
+  const bar = document.getElementById(id);
+  bar.style.marginLeft = (50 + Math.min(share, 0)).toFixed(1) + '%';
+  bar.style.width      = Math.abs(share).toFixed(1) + '%';
+}
+
 function updatePanel(sol) {
   const tx = state.target.x.toFixed(1);
   const ty = state.target.y.toFixed(1);
@@ -910,8 +918,8 @@ function updatePanel(sol) {
     const t2d = (sol.theta2 * 180 / Math.PI).toFixed(1);
     document.getElementById('valT1').textContent = t1d + '\u00b0';
     document.getElementById('valT2').textContent = t2d + '\u00b0';
-    document.getElementById('bar1').style.width = ((sol.theta1 / Math.PI + 0.5) * 100).toFixed(1) + '%';
-    document.getElementById('bar2').style.width = ((sol.theta2 / Math.PI) * 100).toFixed(1) + '%';
+    setBar('bar1', sol.theta1);
+    setBar('bar2', sol.theta2);
 
     document.getElementById('eqCos').textContent    = sol.cosT2.toFixed(4);
     document.getElementById('eqSin').textContent    = sol.sinT2.toFixed(4);
@@ -922,8 +930,8 @@ function updatePanel(sol) {
     ['valT1','valT2','eqCos','eqSin','eqCosVal','eqK1','eqK2'].forEach(id => {
       document.getElementById(id).textContent = '—';
     });
-    document.getElementById('bar1').style.width = '0%';
-    document.getElementById('bar2').style.width = '0%';
+    setBar('bar1', 0);
+    setBar('bar2', 0);
   }
 
   // crosshair label
