@@ -17,6 +17,11 @@
  *    Origin (0, 0) is at the shoulder joint.
  *    +x is horizontal (forward), +y is vertical (upward).
  *
+ *  Type in the Serial Monitor (9600 baud), then press Enter:
+ *    120 60   → send the tip to x = 120 mm, y = 60 mm
+ *    home     → both servos to 90°, and wait
+ *    auto     → visit the waypoints again and again (also at the start)
+ *
  *  IK Method: Geometric / Trigonometric (closed-form)
  *    - Two solutions exist for most targets (elbow-up, elbow-down)
  *    - This code uses the ELBOW-UP solution (negative sinTheta2)
@@ -241,6 +246,13 @@ int currentWaypoint = 0;
 int prevS1 = 90;    // Last shoulder servo position (start at home)
 int prevS2 = 90;    // Last elbow servo position (start at home)
 
+bool tourRunning = true;          // true = visit the waypoints, false = wait for typing
+
+char typedLine[32];               // What was typed so far, without the Enter
+byte typedLength = 0;             // sizeof(typedLine) means: more than fits
+unsigned long lastKeyTime = 0;
+bool enterHintShown = false;
+
 
 // ── FUNCTION: moveTo ─────────────────────────────────────────────
 /*
@@ -283,6 +295,123 @@ bool moveTo(float x, float y) {
 }
 
 
+// ── FUNCTION: readNumber ─────────────────────────────────────────
+/*
+ * Read one number from the text at p and move p behind it.
+ * "80", "-12.5", "x=80" and "x 80" are all fine for label 'x'.
+ *
+ * Returns: false when there is no clean number, so that a typing
+ *          mistake is never taken for 0.
+ */
+bool readNumber(const char*& p, char label, float& number) {
+  while (*p == ' ' || *p == ',') p++;
+  if (tolower(*p) == label) {
+    p++;
+    while (*p == ' ' || *p == '=') p++;
+  }
+
+  bool negative = (*p == '-');
+  if (*p == '-' || *p == '+') p++;
+
+  float digits = 0, divideBy = 1;
+  bool hasDigit = false, afterPoint = false;
+  for (; isdigit(*p) || (*p == '.' && !afterPoint); p++) {
+    if (*p == '.') {
+      afterPoint = true;
+    } else {
+      hasDigit = true;
+      digits = digits * 10 + (*p - '0');
+      if (afterPoint) divideBy *= 10;
+    }
+  }
+
+  number = (negative ? -digits : digits) / divideBy;
+  return hasDigit && (*p == ' ' || *p == ',' || *p == '\0');
+}
+
+
+// ── FUNCTION: handleTypedLine ────────────────────────────────────
+/*
+ * Do what was typed. Whatever it is, the person has taken over:
+ * the tour stops, and a line that makes no sense moves nothing.
+ */
+void handleTypedLine() {
+  bool tooLong = (typedLength == sizeof(typedLine));
+  typedLine[tooLong ? 0 : typedLength] = '\0';
+  typedLength = 0;
+
+  if (strcasecmp(typedLine, "auto") == 0) {
+    Serial.println(F("[AUTO]  Visiting the waypoints.\n"));
+    tourRunning = true;
+    return;
+  }
+  if (tourRunning) {
+    tourRunning = false;
+    Serial.println(F("[INPUT] The tour has stopped. Type auto to start it again."));
+  }
+
+  if (strcasecmp(typedLine, "home") == 0) {
+    Serial.println(F("[HOME]  Both servos to 90°"));
+    smoothMove(prevS1, 90, prevS2, 90);
+    prevS1 = 90;
+    prevS2 = 90;
+    Serial.println(F("[DONE]  Holding position...\n"));
+    return;
+  }
+
+  const char* p = typedLine;
+  float x, y;
+  if (readNumber(p, 'x', x) && readNumber(p, 'y', y) && *p == '\0') {
+    Serial.print(F("[TARGET] Typed  x=")); Serial.print(x, 1);
+    Serial.print(F(" mm  y=")); Serial.print(y, 1);
+    Serial.println(F(" mm"));
+    if (moveTo(x, y)) {
+      Serial.println(F("[DONE]  Holding position...\n"));
+    } else {
+      Serial.println(F("[REFUSED] The arm stays where it is.\n"));
+    }
+    return;
+  }
+
+  Serial.println(F("[REFUSED] I cannot read that. The arm stays where it is."));
+  Serial.println(F("  Type x and y in mm, for example: 120 60"));
+  Serial.println(F("  Or type: home, auto\n"));
+}
+
+
+// ── FUNCTION: listenFor ──────────────────────────────────────────
+/*
+ * Wait for some milliseconds and collect what is typed meanwhile.
+ * A finished line is handled at once, and that ends the waiting.
+ */
+void listenFor(unsigned long milliseconds) {
+  unsigned long start = millis();
+  while (millis() - start < milliseconds) {
+    while (Serial.available() > 0) {
+      char key = Serial.read();
+      lastKeyTime = millis();
+      if (key == '\n' || key == '\r') {
+        while (typedLength > 0 && typedLength < sizeof(typedLine)
+               && typedLine[typedLength - 1] == ' ') typedLength--;
+        if (typedLength == 0) continue;   // An empty line asks for nothing
+        enterHintShown = false;
+        handleTypedLine();
+        return;
+      }
+      if (typedLength == 0 && key == ' ') continue;
+      if (typedLength < sizeof(typedLine)) typedLine[typedLength++] = key;
+    }
+
+    // The Serial Monitor can be set to send no Enter. Then nothing would
+    // ever happen, so say what is missing.
+    if (typedLength > 0 && !enterHintShown && millis() - lastKeyTime > 3000) {
+      enterHintShown = true;
+      Serial.println(F("[INPUT] Waiting for Enter. In the Serial Monitor choose \"New Line\".\n"));
+    }
+  }
+}
+
+
 // ── SETUP ────────────────────────────────────────────────────────
 void setup() {
   Serial.begin(9600);
@@ -307,13 +436,13 @@ void setup() {
   shoulderServo.write(90);
   elbowServo.write(90);
   delay(1500);   // Allow servos to reach home before starting waypoints
-  Serial.println("[INIT] Ready.\n");
+  Serial.println("[INIT] Ready.");
+  Serial.println(F("[INPUT] Type x and y in mm, for example: 120 60. Or: home, auto\n"));
 }
 
 
-// ── LOOP ─────────────────────────────────────────────────────────
-void loop() {
-
+// ── FUNCTION: visitNextWaypoint ──────────────────────────────────
+void visitNextWaypoint() {
   // --- 1. Get the current target waypoint ---
   Point2D target = waypoints[currentWaypoint];
 
@@ -332,7 +461,13 @@ void loop() {
 
   // --- 3. Advance to next waypoint (wraps around) ---
   currentWaypoint = (currentWaypoint + 1) % NUM_WAYPOINTS;
+}
 
-  // Hold current position before moving to the next waypoint
-  delay(2000);
+
+// ── LOOP ─────────────────────────────────────────────────────────
+void loop() {
+  if (tourRunning) visitNextWaypoint();
+
+  // Hold the position for two seconds, or until something is typed
+  listenFor(2000);
 }

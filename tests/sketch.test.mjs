@@ -81,6 +81,25 @@ function missedBy(entry, target, side) {
   return Math.hypot(x - target.x, y - target.y);
 }
 
+// Can a pair of servo angles reach the point? Worked out in another way than in the
+// sketch: the elbow must be 120 mm from the shoulder and 90 mm from the target, so it
+// sits where two circles cross. That gives at most two places for the elbow.
+function canBeReached({ x, y }, side) {
+  const d = Math.hypot(x, y);
+  if (d > L1 + L2 || d < L1 - L2) return false;
+  const along = (d * d + L1 * L1 - L2 * L2) / (2 * d);
+  const across = Math.sqrt(Math.max(0, L1 * L1 - along * along));
+  return [1, -1].some(way => {
+    const ex = (x * along - way * y * across) / d;
+    const ey = (y * along + way * x * across) / d;
+    const link1 = Math.atan2(ey, ex) / toRad;
+    const bend = Math.atan2(y - ey, x - ex) / toRad - link1;
+    const fits = (angle, zeroAt) => [-360, 0, 360]
+      .some(turn => Math.round(angle + turn + zeroAt) >= 0 && Math.round(angle + turn + zeroAt) <= 180);
+    return fits(link1, MOUNTING[side].link1LevelAt) && fits(bend, MOUNTING[side].link2StraightAt);
+  });
+}
+
 test('the tour brings the tip to all five waypoints', () => {
   const pause = 2820;                               // one move and one rest
   const stops = run(['wait 1600', ...Array(5).fill(`wait ${pause}`)]).slice(1);
@@ -91,4 +110,77 @@ test('the tour brings the tip to all five waypoints', () => {
     return `${x} ${y}`;
   });
   assert.equal(new Set(visited).size, 5);
+});
+
+for (const side of ['up', 'down']) {
+  test(`every point is either reached or refused (elbow ${side})`, () => {
+    const points = [];
+    for (let x = -215; x <= 215; x += 5) for (let y = -215; y <= 215; y += 5) points.push({ x, y });
+    const entries = run(['type home', ...points.map(p => `type ${p.x} ${p.y}`)], side);
+
+    let reached = 0;
+    points.forEach((point, i) => {
+      const before = entries[i], now = entries[i + 1];
+      const name = `(${point.x}, ${point.y})`;
+      if (now.text.includes('[DONE]')) {
+        reached++;
+        assert.ok(missedBy(now, point, side) < 2.7, `${name} missed by ${missedBy(now, point, side)} mm`);
+      } else {
+        assert.match(now.text, /UNREACHABLE/, name);
+        assert.deepEqual([now.s1, now.s2], [before.s1, before.s2], `${name} was refused, but the arm moved`);
+      }
+      assert.equal(now.text.includes('[DONE]'), canBeReached(point, side), `${name}: ${now.text}`);
+      // Whole degrees are as exact as a servo gets, and the arm glides in small steps
+      assert.ok(now.jump <= 5, `${name}: a servo jumped ${now.jump} degrees at once`);
+    });
+    assert.ok(reached > 2500, `only ${reached} points reached`);
+  });
+}
+
+test('all points in front of the shoulder can be reached, with the elbow above it', () => {
+  const points = [];
+  for (let x = 0; x <= 210; x += 10) for (let y = 0; y <= 210; y += 10) {
+    if (Math.hypot(x, y) >= 30 && Math.hypot(x, y) <= 210) points.push({ x, y });
+  }
+  run(points.map(p => `type ${p.x} ${p.y}`)).forEach((entry, i) => {
+    assert.match(entry.text, /\[DONE\]/, `${points[i].x}, ${points[i].y}`);
+    assert.ok(tip(entry, 'up').elbowHeight >= 0, `${points[i].x}, ${points[i].y}: the elbow is below the shoulder`);
+  });
+});
+
+test('x and y can be typed in several ways', () => {
+  const lines = ['120 60', '120,60', '120, 60', '  120   60  ', 'x=120 y=60', 'X = 120, Y = 60', '+120.0 60.00'];
+  for (const entry of run(['type 60 120', ...lines.map(line => `type ${line}`)]).slice(1)) {
+    assert.match(entry.text, /x=120\.0 mm {2}y=60\.0 mm/);
+    assert.ok(missedBy(entry, { x: 120, y: 60 }, 'up') < 2.7);
+  }
+});
+
+test('a line that cannot be read moves nothing and says what to type', () => {
+  const lines = ['hello', '120', 'x=120', '12a 40', '40 12a', '1 2 3', '--5 80', '1.2.3 80', '1e2 50', 'nan 80',
+    'inf 80', '0x64 80', '120;60', '120-60',
+    '0'.repeat(26) + '120 60'];                     // one character too long: must not become "120 6"
+  const [start, ...answers] = run(['type 120 60', ...lines.map(line => `type ${line}`)]);
+  answers.forEach((entry, i) => {
+    assert.match(entry.text, /REFUSED.*\n.*for example: 120 60/, lines[i]);
+    assert.deepEqual([entry.s1, entry.s2], [start.s1, start.s2], `"${lines[i]}" moved the arm`);
+  });
+});
+
+test('typing stops the tour, home goes to 90 and 90, auto starts the tour again', () => {
+  const [typed, later, home, auto, touring] =
+    run(['type 120 60', 'wait 20000', 'type home', 'type auto', 'wait 1000']);
+  assert.deepEqual([later.s1, later.s2], [typed.s1, typed.s2]);
+  assert.deepEqual([home.s1, home.s2], [90, 90]);
+  assert.match(auto.text, /AUTO/);
+  assert.match(touring.text, /Waypoint/);
+  assert.notDeepEqual([touring.s1, touring.s2], [90, 90]);
+});
+
+test('without Enter nothing moves, and the arm asks for it', () => {
+  const [start, waiting, sent] = run(['type home', 'keys 120 6', 'wait 5000', 'type 0'])
+    .filter((_, i) => i !== 1);
+  assert.match(waiting.text, /Waiting for Enter/);
+  assert.deepEqual([waiting.s1, waiting.s2], [start.s1, start.s2]);
+  assert.ok(missedBy(sent, { x: 120, y: 60 }, 'up') < 2.7);
 });

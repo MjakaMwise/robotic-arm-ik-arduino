@@ -68,12 +68,23 @@ The only connection between the Arduino and the external supply is a **shared GN
 
 ## Mounting the Links on the Servos
 
-The angles in the sketch are only right when the links sit on the servos the way the sketch expects. At the start it turns both servos to 90° for a moment. Fix the links so that they stand like this at 90°:
+The angles in the sketch are only right when the links sit on the servos the way the sketch expects. Do this before the first tour of the waypoints:
 
-| Setting at the top of the sketch | Link 1 (shoulder to elbow) | Link 2 (elbow to tip) | Tip is then at |
-|---|---|---|---|
-| `ELBOW_UP = true` (as delivered) | straight up | level, pointing forward | x = 90, y = 120 |
-| `ELBOW_UP = false` | level, pointing forward | straight up | x = 120, y = 90 |
+1. Take both links off the servo horns.
+2. Upload the sketch, open the Serial Monitor (9600 baud), type `home` and press Enter. Both servos turn to 90° and stay there.
+3. Fix the links in this position:
+
+   | Setting at the top of the sketch | Link 1 (shoulder to elbow) | Link 2 (elbow to tip) | Tip is then at |
+   |---|---|---|---|
+   | `ELBOW_UP = true` (as delivered) | straight up | level, pointing forward | x = 90, y = 120 |
+   | `ELBOW_UP = false` | level, pointing forward | straight up | x = 120, y = 90 |
+
+4. Check the directions with two small moves (these are for `ELBOW_UP = true`):
+   - Type `80 150`. Link 2 must rise a little.
+   - Type `home`, then `110 110`. Link 1 must lean forward a little.
+
+   If a link goes the other way, its servo sits the wrong way round. Mount it from the other side.
+5. Type `150 80` and measure. The tip must be 150 mm in front of the shoulder joint and 80 mm above it.
 
 ### If a link is a few degrees off
 
@@ -84,7 +95,7 @@ const float SHOULDER_OFFSET = ELBOW_UP ?   0.0 : 90.0;
 const float ELBOW_OFFSET    = ELBOW_UP ? 180.0 :  0.0;
 ```
 
-Look at the arm at 90° and 90°. If link 1 leans 5° forward instead of standing straight up, add 5 to `SHOULDER_OFFSET`. If link 2 hangs 5° down instead of being level, add 5 to `ELBOW_OFFSET`. If a link leans the other way, subtract.
+Look at the arm at `home`. If link 1 leans 5° forward instead of standing straight up, add 5 to `SHOULDER_OFFSET`. If link 2 hangs 5° down instead of being level, add 5 to `ELBOW_OFFSET`. If a link leans the other way, subtract.
 
 ### Which elbow side?
 
