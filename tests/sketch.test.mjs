@@ -184,3 +184,26 @@ test('without Enter nothing moves, and the arm asks for it', () => {
   assert.deepEqual([waiting.s1, waiting.s2], [start.s1, start.s2]);
   assert.ok(missedBy(sent, { x: 120, y: 60 }, 'up') < 2.7);
 });
+
+// The first block of code under a heading of the README
+function readmeBlock(heading, language = '') {
+  const readme = readFileSync(join(here, '../README.md'), 'utf8').replaceAll('\r', '');
+  const section = readme.split(`\n### ${heading}\n`)[1];
+  return section.split(`\n\`\`\`${language}\n`)[1].split('\n```')[0];
+}
+
+test('the README shows what the sketch really prints', () => {
+  const [tour] = run(['wait 6500']);
+  assert.ok((tour.text + '\n').startsWith(readmeBlock('Expected Serial Monitor Output') + '\n'), tour.text);
+  const [, refused] = run(['type home', 'type 300 0']);
+  assert.equal(refused.text, readmeBlock('Send Your Own Target'));
+});
+
+test('the README check with forward kinematics is right', () => {
+  const block = readmeBlock('Verifying the Output with Forward Kinematics');
+  const [theta1, sum] = [...block.matchAll(/cos\((-?[\d.]+)\)/g)].map(found => found[1] * toRad);
+  const [x, y] = [...block.matchAll(/= +(-?[\d.]+) mm/g)].map(found => Number(found[1]));
+  assert.ok(Math.abs(L1 * Math.cos(theta1) + L2 * Math.cos(sum) - x) < 0.06, `x = ${x}`);
+  assert.ok(Math.abs(L1 * Math.sin(theta1) + L2 * Math.sin(sum) - y) < 0.06, `y = ${y}`);
+  assert.ok(Math.hypot(x - 150, y - 80) < 0.3);
+});

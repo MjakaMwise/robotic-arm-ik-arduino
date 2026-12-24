@@ -6,9 +6,11 @@
 ![Difficulty](https://img.shields.io/badge/Level-Beginner-orange?style=flat-square)
 ![AI Training](https://img.shields.io/badge/AI%20Training-Moringa%20School-purple?style=flat-square)
 
-**AI Training Program Capstone Project — Moringa Schooll**
+**AI Training Program Capstone Project — Moringa School**
 
 A hands-on introduction to geometric motion planning: computing joint angles for a 2-DOF robotic arm using Inverse Kinematics, implemented in Arduino C++. Includes an interactive browser-based demonstration.
+
+**Status:** The sketch compiles for the Arduino Uno and Nano, and the tests run it on a computer with simulated servos. This version has not been tried on a real arm yet.
 
 ---
 
@@ -41,7 +43,7 @@ Arduino is the dominant open-source microcontroller ecosystem for hardware proto
 
 Write a self-contained Arduino sketch that:
 
-1. Accepts a target Cartesian coordinate **(x, y)** in millimetres
+1. Accepts a target Cartesian coordinate **(x, y)** in millimetres, typed in the Serial Monitor
 2. Computes joint angles **theta1** (shoulder) and **theta2** (elbow) using the geometric IK equations
 3. Maps those angles to physical servo positions (0 to 180 degrees)
 4. Drives both servos smoothly to the target position
@@ -58,28 +60,26 @@ Write a self-contained Arduino sketch that:
 | Forward Kinematics (FK) | Given joint angles, where does the tip end up? | Straightforward |
 | Inverse Kinematics (IK) | Given a target position, what joint angles are needed? | Non-trivial |
 
-IK requires solving a system of nonlinear equations. For most target points a 2-link arm has two valid solutions — elbow pointing up or elbow pointing down. This implementation uses the elbow-up solution.
+IK requires solving a system of nonlinear equations. For most target points a 2-link arm has two valid solutions — elbow pointing up or elbow pointing down. This implementation uses the elbow-up solution: the elbow is above the straight line from the shoulder to the target, so it stays clear of the table. `ELBOW_UP` at the top of the sketch switches to the other one.
 
 ### Arm Geometry
 
 ```
-         P(x, y)  -- end-effector target
-        *
-       /
-  L2 /   theta2 = elbow angle
-     /
-    *  -- elbow joint
-   /
-L1/   theta1 = shoulder angle
- /
-*  -- shoulder (origin)
+            *  -- elbow joint
+           / \
+      L1  /   \  L2     theta2 = turn at the elbow
+         /     \                 (negative: link 2 bends down)
+        /       *
+       /         P(x, y)  -- end-effector target
+      /  theta1 = shoulder angle
+     *  -- shoulder (origin)
 ```
 
 ### IK Equations — Geometric Closed-Form
 
 ```
 cos(theta2) = (x^2 + y^2 - L1^2 - L2^2) / (2 * L1 * L2)     -- cosine rule
-theta2      = atan2(sqrt(1 - cos^2(theta2)), cos(theta2))       -- elbow-up
+theta2      = atan2(-sqrt(1 - cos^2(theta2)), cos(theta2))      -- elbow-up (elbow-down: +sqrt)
 theta1      = atan2(y, x) - atan2(L2*sin(theta2), L1 + L2*cos(theta2))
 ```
 
@@ -105,7 +105,7 @@ An interactive HTML demonstration is included in the `demo/` folder. Open `demo/
 | Microcontroller | Arduino Uno Rev3 or Nano | ATmega328P, 16 MHz |
 | Servo motors | 2x SG90 or MG996R | SG90 for light builds; MG996R for heavier arms |
 | External power supply | 5V, 2A | Do not power servos from the Arduino 5V pin |
-| USB cable | USB-A to USB-B (Uno) or Micro-USB (Nano) | For programming and Serial Monitor |
+| USB cable | USB-A to USB-B (Uno) or Mini-USB (Nano) | For programming and Serial Monitor |
 | Arm links | Two rigid rods or 3D-printed pieces | L1 = 120 mm, L2 = 90 mm — adjustable in code |
 
 ### Software
@@ -129,8 +129,8 @@ Download and install from [arduino.cc/en/software](https://www.arduino.cc/en/sof
 ### Step 2 — Select Board and Port
 
 ```
-Tools > Board > Arduino AVR Boards > Arduino Uno
-Tools > Port  > COMx (Windows) or /dev/ttyUSBx (Linux / macOS)
+Tools > Board > Arduino AVR Boards > Arduino Uno (or Arduino Nano)
+Tools > Port  > COMx (Windows), /dev/ttyACM0 or /dev/ttyUSB0 (Linux), /dev/cu.usb... (macOS)
 ```
 
 ### Step 3 — Verify the Servo Library
@@ -157,13 +157,13 @@ For a full wiring diagram see [`docs/WIRING.md`](docs/WIRING.md).
 
 ### Step 5 — Upload a Sweep Test First
 
-Validate your wiring before running IK code:
+Validate your wiring before running IK code. Leave the arm links off the servos for now:
 
 ```
 File > Examples > Servo > Sweep > Upload
 ```
 
-One servo should sweep 0 to 180 degrees smoothly. If it does, proceed to the IK sketch.
+The servo on pin 9 should sweep 0 to 180 degrees smoothly. If it does, proceed to the IK sketch.
 
 ### Step 6 — Upload the IK Sketch
 
@@ -173,15 +173,37 @@ File > Open > inverse_kinematics_arm/inverse_kinematics_arm.ino > Upload
 
 Open the Serial Monitor at 9600 baud to see live angle output.
 
+### Step 7 — Mount the Links
+
+Type `home` in the Serial Monitor and press Enter. Both servos turn to 90 degrees and wait. Now fix link 1 pointing straight up and link 2 level, pointing forward. The angles are only right when the links sit like this; [`docs/WIRING.md`](docs/WIRING.md#mounting-the-links-on-the-servos) shows how to check it. Then type `auto` to start the tour of the waypoints.
+
 ---
 
 ## 5. Minimal Working Example
 
 ### What the Sketch Does
 
-The sketch pre-loads five (x, y) target positions called waypoints. Every two seconds it picks the next waypoint, solves IK to find theta1 and theta2, maps the angles to servo positions (0 to 180 degrees), moves both servos smoothly via linear interpolation, and prints the joint angles to the Serial Monitor.
+The sketch pre-loads five (x, y) target positions called waypoints. It picks the next waypoint, solves IK to find theta1 and theta2, maps the angles to servo positions (0 to 180 degrees), moves both servos smoothly via linear interpolation, and prints the joint angles to the Serial Monitor. Then it waits two seconds and takes the next one. Servos turn in whole degrees, so the tip can end up to 3 mm away from the target.
 
 The full annotated sketch is at [`inverse_kinematics_arm/inverse_kinematics_arm.ino`](inverse_kinematics_arm/inverse_kinematics_arm.ino).
+
+### Send Your Own Target
+
+Type a line in the Serial Monitor and press Enter (choose "New Line" next to the baud rate):
+
+| You type | What happens |
+|----------|--------------|
+| `120 60` | The tip goes to x = 120 mm, y = 60 mm. `120,60` and `x=120 y=60` work too. |
+| `home` | Both servos turn to 90 degrees and wait. |
+| `auto` | The tour of the waypoints starts again. |
+
+The tour stops as soon as you send a target. The arm reaches every point in front of the shoulder (x and y from 0) that is 30 to 210 mm away from it, and some points behind or below. A target that it cannot reach is refused, and nothing moves:
+
+```
+[TARGET] Typed  x=300.0 mm  y=0.0 mm
+[IK] UNREACHABLE — distance from origin: 300.00 mm  (valid range: 30.00–210.00 mm)
+[REFUSED] The arm stays where it is.
+```
 
 ### Key Functions
 
@@ -189,53 +211,71 @@ The full annotated sketch is at [`inverse_kinematics_arm/inverse_kinematics_arm.
 // Solve IK -- returns theta1, theta2, and a reachability flag
 IKResult solveIK(float x, float y);
 
-// Map IK angle (any value in degrees) to servo angle (0-180 degrees)
-int ikAngleToServo(float ikDegrees, float offset = 90.0f);
+// Convert an IK angle (degrees) to a whole servo angle
+int ikAngleToServo(float ikDegrees, float offset);
 
 // Interpolate smoothly from current servo positions to target positions
 void smoothMove(int fromS1, int toS1, int fromS2, int toS2,
                 int steps = 40, int stepDelay = 20);
+
+// All three together: solve, refuse with a reason or move there
+bool moveTo(float x, float y);
 ```
 
 ### Expected Serial Monitor Output
 
 ```
 ========================================
-  2-DOF IK Robotic Arm -- Arduino
+  2-DOF IK Robotic Arm — Arduino
 ========================================
   L1 = 120.00 mm
   L2 = 90.00 mm
-  Workspace: 30.00 - 210.00 mm
-  Elbow convention: UP (positive sinTheta2)
+  Workspace: 30.00 – 210.00 mm
+  Elbow convention: UP (negative sinTheta2)
 ========================================
 
-[INIT] Moving to home position (90, 90)...
+[INIT] Moving to home position (90°, 90°)...
 [INIT] Ready.
+[INPUT] Type x and y in mm, for example: 120 60. Or: home, auto
 
 [TARGET] Waypoint 0  x=150.0 mm  y=80.0 mm
-[IK]    theta1 = 19.9 deg    theta2 = 68.3 deg
-[SERVO] S1 = 110 deg    S2 = 158 deg
+[IK]    θ₁ = 58.4°    θ₂ = -72.8°
+[SERVO] S1 = 58°    S2 = 107°
 [DONE]  Holding position...
 
 [TARGET] Waypoint 1  x=80.0 mm  y=150.0 mm
-[IK]    theta1 = 52.3 deg    theta2 = 72.1 deg
-[SERVO] S1 = 142 deg    S2 = 162 deg
+[IK]    θ₁ = 92.3°    θ₂ = -72.8°
+[SERVO] S1 = 92°    S2 = 107°
 [DONE]  Holding position...
 ```
 
 ### Verifying the Output with Forward Kinematics
 
-You can confirm the IK solution is correct by running FK on the output angles. For theta1 = 19.9 degrees and theta2 = 68.3 degrees:
+You can confirm the IK solution is correct by running FK on the output angles. For theta1 = 58.4 degrees and theta2 = -72.8 degrees:
 
 ```
 x = L1 * cos(theta1) + L2 * cos(theta1 + theta2)
-  = 120 * cos(19.9) + 90 * cos(88.2)
-  = 150.0 mm  -- matches target
+  = 120 * cos(58.4) + 90 * cos(-14.4)
+  = 62.9 + 87.2
+  = 150.1 mm  -- target 150
 
 y = L1 * sin(theta1) + L2 * sin(theta1 + theta2)
-  = 120 * sin(19.9) + 90 * sin(88.2)
-  =  80.0 mm  -- matches target
+  = 120 * sin(58.4) + 90 * sin(-14.4)
+  = 102.2 - 22.4
+  =  79.8 mm  -- target 80
 ```
+
+The small rest comes from rounding the angles to one decimal. The elbow-down solution for the same target is theta1 = -2.3 and theta2 = 72.8 degrees.
+
+### Run the Tests
+
+With [Node.js](https://nodejs.org) 20 or newer and a C++ compiler (`g++` or `clang++`), run this in the repository folder:
+
+```
+node --test
+```
+
+The tests compile the sketch for your computer, type every point of a grid into it and check that the servo angles lead back to the point. No Arduino is needed. On Windows, run them in WSL.
 
 ---
 
@@ -319,7 +359,7 @@ Rewrote all comments to explain both what the code does and why — including wh
 
 **Cause:** The servo's physical position before power-on is unknown. The first `write(90)` can cause a large sudden jump.
 
-**Fix:** Place the arm manually at the home position before powering on. Add `delay(1500)` after the home command in `setup()`.
+**Fix:** Place the arm manually at the home position (link 1 straight up, link 2 level) before powering on. The sketch waits 1.5 seconds after the home command so that both servos can settle.
 
 ---
 
@@ -329,15 +369,21 @@ Rewrote all comments to explain both what the code does and why — including wh
 
 **Fix:** Add `cosTheta2 = constrain(cosTheta2, -1.0f, 1.0f);` before computing `sinTheta2`. This line is already in the provided sketch.
 
-Reference: [Arduino Stack Exchange — IK NaN discussion](https://arduino.stackexchange.com/questions/18249)
-
 ---
 
 ### Arm reaches approximately the right area but joint angles look wrong
 
 **Cause:** The physical servo zero-position does not match the IK coordinate frame zero.
 
-**Fix:** Adjust the `offset` parameter in `ikAngleToServo()` to match the physical mounting of each servo.
+**Fix:** Mount the links as in Step 7. If a link is a few degrees off, correct `SHOULDER_OFFSET` or `ELBOW_OFFSET` at the top of the sketch.
+
+---
+
+### Nothing moves after I type a target
+
+**Cause:** The Serial Monitor does not send the Enter, or the arm cannot reach the point.
+
+**Fix:** Choose "New Line" next to the baud rate. If the answer is UNREACHABLE, choose a point 30 to 210 mm away from the shoulder.
 
 ---
 
@@ -345,7 +391,7 @@ Reference: [Arduino Stack Exchange — IK NaN discussion](https://arduino.stacke
 
 **Cause:** Wrong COM port selected, or a servo signal wire on Pin 0 or Pin 1 is interfering with the upload.
 
-**Fix:** Disconnect servo wires from Pin 0 and Pin 1 before uploading. Select the correct port under Tools > Port. Try a different USB cable — some are charge-only and carry no data.
+**Fix:** Disconnect servo wires from Pin 0 and Pin 1 before uploading. Select the correct port under Tools > Port. Try a different USB cable — some are charge-only and carry no data. On many Nano clones, choose Tools > Processor > ATmega328P (Old Bootloader).
 
 ---
 
@@ -360,8 +406,7 @@ Reference: [Arduino Stack Exchange — IK NaN discussion](https://arduino.stacke
 ### Robotics and IK Theory
 
 - [Inverse Kinematics — Wikipedia](https://en.wikipedia.org/wiki/Inverse_kinematics)
-- [Robot Academy — IK Masterclass (Peter Corke)](https://robotacademy.net.au/masterclass/inverse-kinematics-and-robot-programming/) — free course with rigorous mathematical treatment
-- [Instructables — Robotic Arm with IK and Arduino](https://www.instructables.com/Robotic-Arm-With-Inverse-Kinematics-Arduino/)
+- [Robot Academy — IK Masterclass (Peter Corke)](https://robotacademy.net.au/masterclass/inverse-kinematics-and-robot-motion/) — free course with rigorous mathematical treatment
 
 ### Community and Forums
 
@@ -386,11 +431,11 @@ AI-generated code must always be reviewed and tested. The Prompt Journal above d
 | Curriculum Exercise | Location in This Project |
 |--------------------|--------------------------|
 | Code Documentation | Inline comments in the .ino file; Prompt 5 |
-| Error Diagnosis Challenge | Section 7 — five issues with root-cause analysis |
+| Error Diagnosis Challenge | Section 7 — six issues with root-cause analysis |
 | Code Readability Challenge | smoothMove(), IKResult struct, descriptive names |
 | AI Solution Verification | Forward kinematics check in Section 5 |
-| Function Decomposition | Three focused functions: solveIK, ikAngleToServo, smoothMove |
-| Algorithm Deconstruction | Section 2 — IK math in five sequential steps |
+| Function Decomposition | Small focused functions: solveIK, ikAngleToServo, smoothMove, moveTo, readNumber |
+| Algorithm Deconstruction | Section 2 and solveIK() — IK math in five sequential steps |
 | Using AI to Debug Errors | Prompt 4 — grinding servo issue diagnosed via AI |
 | Using AI to Refactor Code | Prompt 3 — direct write refactored to smooth interpolation |
 
@@ -407,8 +452,11 @@ robotic-arm-ik-arduino/
 │   └── inverse_kinematics_arm.ino
 ├── demo/
 │   └── arm_demo.html
-└── docs/
-    └── WIRING.md
+├── docs/
+│   └── WIRING.md
+└── tests/
+    ├── sketch.test.mjs
+    └── simulated_uno/
 ```
 
 ---
