@@ -227,12 +227,13 @@ test('in Auto, a chosen point is the next one', () => {
   const page = openPage();
   page.press('Auto').wait(300);
   page.chooseWaypoint('E');
-  for (let ms = 0; ms < 3000 && far(page.position(), { x: 60, y: 60 }) > 0; ms += 16) {
+  let steps = 0;
+  do {
     page.wait(16);
     for (const { label, x, y } of page.waypoints) {
       assert.ok(label === 'E' || far(page.position(), { x, y }) > 1, `went to ${label} first`);
     }
-  }
+  } while (far(page.position(), { x: 60, y: 60 }) > 0 && ++steps < 200);
   assert.equal(far(page.position(), { x: 60, y: 60 }), 0);
 });
 
