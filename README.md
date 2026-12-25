@@ -387,7 +387,7 @@ Rewrote all comments to explain both what the code does and why — including wh
 
 **Cause:** The Serial Monitor does not send the Enter, or the arm cannot reach the point.
 
-**Fix:** Choose "New Line" next to the baud rate. If the answer is UNREACHABLE, choose a point 30 to 210 mm away from the shoulder.
+**Fix:** Choose "New Line" next to the baud rate. If the answer is UNREACHABLE, choose a point in front of the shoulder (x and y from 0) that is 30 to 210 mm away from it.
 
 ---
 
